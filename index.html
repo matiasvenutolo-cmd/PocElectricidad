@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ADIMRA · Diagnóstico Energético</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+/* =========================================================================
+   PARÁMETROS DE REFERENCIA  —  EDITAR ACÁ
+   Los cuadros tarifarios cambian seguido (ENRE). Estos son valores de
+   referencia AMBA (EDENOR/EDESUR) para estimar ahorros. Ajustar según
+   el cuadro tarifario vigente y la distribuidora.
+   ========================================================================= */
+</style>
+<script>
+const PARAMS = {
+  // Factor de potencia (Resolución ENRE 544/2024)
+  fp_umbral: 0.95,            // umbral mínimo sin recargo
+  fp_objetivo: 0.98,          // objetivo al corregir (bancos automáticos regulan 0.98-0.99)
+  fp_critico: 0.60,           // por debajo, la distribuidora puede suspender el servicio
+
+  // Costos de referencia para estimaciones ($ ARS) — AJUSTAR
+  costo_banco_por_kvar: 45000,    // $/kVAr instalado (banco de capacitores, orientativo)
+  cargo_potencia_kw_mes: 9000,    // $/kW-mes (cargo por potencia, Media Tensión, orientativo)
+  precio_kwh_pico: 78,            // $/kWh horario pico
+  precio_kwh_valle: 46,           // $/kWh horario valle
+  pct_consumo_desplazable: 0.15,  // % del consumo pico que se podría correr a valle
+
+  // Benchmark del sector metalúrgico (referencia — reemplazar con datos reales de asociados)
+  bench_fp_sector: 0.93,          // factor de potencia promedio del sector
+  bench_pico_pct_sector: 0.22,    // % de consumo en pico promedio del sector
+};
+
+/* =========================================================================
+   CASO DE EJEMPLO (demo offline — no requiere API)
+   Metalúrgica tipo con varios hallazgos.
+   ========================================================================= */
+const DEMO = {
+  distribuidora: "EDENOR",
+  periodo: "Marzo 2026",
+  categoria_tarifaria: "Tarifa 3 — Grandes Demandas",
+  nivel_tension: "Media Tensión",
+  potencia_contratada_kw: 400,
+  potencia_registrada_kw: 290,
+  energia_activa_total_kwh: 142000,
+  energia_pico_kwh: 38000,
+  energia_resto_kwh: 71000,
+  energia_valle_kwh: 33000,
+  energia_reactiva_kvarh: 78000,
+  factor_potencia: null,            // se calcula desde activa/reactiva
+  recargo_reactiva_monto: 1180000,  // viene en la factura
+  subtotal_cargos_netos: 14200000,
+  importe_total: 18450000,
+  moneda: "ARS",
+  _es_demo: true,
+};
+</script>
+<style>
+:root{
+  /* Paleta ADIMRA (Manual de Marca) */
+  --azul:      #0065A4;   /* PANTONE 301 C */
+  --cyan:      #00AEEF;   /* PANTONE Process Cyan C */
+  --plata:     #A7A9AC;   /* PANTONE 877 C */
+  --gris:      #717074;   /* PANTONE Cool Gray 11 C */
+  --azul-deep: #004C7D;
+  --azul-soft: #E7F4FB;
+
+  /* Neutros */
+  --bg:        #F7F9FB;
+  --paper:     #FFFFFF;
+  --border:    #E3E8ee;
+  --text:      #1c2530;
+  --text-mute: #5b6675;
+
+  /* Semáforo */
+  --ok:    #1f9d57;
+  --ok-bg: #e8f6ee;
+  --warn:    #d98a16;
+  --warn-bg: #fcf2de;
+  --bad:    #d23f3f;
+  --bad-bg: #fbe9e9;
+
+  --radius: 14px;
+  --radius-sm: 10px;
+  --shadow: 0 1px 2px rgba(16,40,70,.04), 0 8px 24px rgba(16,40,70,.06);
+  --shadow-lg: 0 4px 12px rgba(16,40,70,.08), 0 24px 60px rgba(16,40,70,.12);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:'Hanken Grotesk',system-ui,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  font-size:15.5px;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+  font-feature-settings:"tnum";
+}
+.num{font-variant-numeric:tabular-nums;}
+
+/* ----- isologo ADIMRA (recreación geométrica del manual) ----- */
+.iso{display:block}
+.iso .t-cyan{fill:var(--cyan)}
+.iso .t-azul{fill:var(--azul)}
+.iso .t-gris{fill:var(--plata)}
+
+/* ----- estructura ----- */
+.app{min-height:100%;display:flex;flex-direction:column}
+.wrap{width:100%;max-width:1100px;margin:0 auto;padding:0 24px}
+
+/* ===================== HEADER ===================== */
+header.top{
+  position:sticky;top:0;z-index:20;
+  background:rgba(255,255,255,.88);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+.top-inner{display:flex;align-items:center;justify-content:space-between;height:62px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .iso{width:30px;height:30px}
+.brand .name{font-weight:800;letter-spacing:.02em;font-size:18px;color:var(--azul)}
+.brand .sub{font-size:11px;color:var(--text-mute);font-weight:500;letter-spacing:.04em;text-transform:uppercase;border-left:1px solid var(--border);padding-left:12px;margin-left:2px}
+.btn-ghost{
+  font:inherit;font-size:13px;font-weight:600;color:var(--azul);
+  background:transparent;border:1px solid var(--border);
+  padding:7px 14px;border-radius:100px;cursor:pointer;transition:.15s;
+}
+.btn-ghost:hover{background:var(--azul-soft);border-color:var(--cyan)}
+
+/* ===================== UPLOAD ===================== */
+.hero{flex:1;display:flex;align-items:center;justify-content:center;padding:48px 0;position:relative;overflow:hidden}
+.hero-deco{position:absolute;inset:0;pointer-events:none;opacity:.5}
+.hero-deco svg{position:absolute}
+.up-card{
+  width:100%;max-width:560px;text-align:center;position:relative;z-index:2;
+  animation:fadeUp .6s cubic-bezier(.2,.7,.2,1) both;
+}
+.up-iso{width:64px;height:64px;margin:0 auto 22px}
+.up-kicker{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);margin-bottom:10px}
+.up-card h1{font-size:30px;line-height:1.18;font-weight:800;letter-spacing:-.02em;margin-bottom:12px}
+.up-card h1 b{color:var(--azul)}
+.up-card .lede{color:var(--text-mute);font-size:16px;max-width:440px;margin:0 auto 30px}
+
+.drop{
+  background:var(--paper);border:2px dashed #bcd6e8;border-radius:var(--radius);
+  padding:38px 28px;cursor:pointer;transition:.18s;box-shadow:var(--shadow);
+}
+.drop:hover,.drop.drag{border-color:var(--cyan);background:var(--azul-soft);transform:translateY(-2px)}
+.drop .dz-ico{width:46px;height:46px;margin:0 auto 14px;color:var(--azul);opacity:.9}
+.drop .dz-t{font-weight:700;font-size:16px;margin-bottom:4px}
+.drop .dz-s{font-size:13.5px;color:var(--text-mute)}
+.drop .dz-s b{color:var(--azul)}
+.row-or{display:flex;align-items:center;gap:14px;margin:22px 0;color:var(--text-mute);font-size:12.5px;font-weight:600;letter-spacing:.08em}
+.row-or::before,.row-or::after{content:"";height:1px;flex:1;background:var(--border)}
+.btn-demo{
+  font:inherit;font-size:14px;font-weight:600;color:var(--azul);
+  background:var(--paper);border:1px solid var(--border);
+  padding:11px 22px;border-radius:100px;cursor:pointer;transition:.15s;box-shadow:var(--shadow);
+}
+.btn-demo:hover{border-color:var(--cyan);background:var(--azul-soft)}
+.up-note{font-size:12px;color:var(--text-mute);margin-top:24px;line-height:1.5}
+
+/* ===================== LOADING ===================== */
+.loading{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px;text-align:center}
+.spin{width:54px;height:54px;margin-bottom:24px;position:relative}
+.spin svg{width:100%;height:100%;animation:rot 1.4s linear infinite}
+.load-msg{font-weight:600;font-size:16px;color:var(--azul);min-height:24px}
+.load-sub{font-size:13.5px;color:var(--text-mute);margin-top:6px}
+@keyframes rot{to{transform:rotate(360deg)}}
+
+/* ===================== RESULTADOS ===================== */
+main.results{flex:1;padding:30px 0 60px;display:none}
+main.results.show{display:block}
+
+.factura-bar{
+  background:linear-gradient(135deg,var(--azul) 0%,var(--azul-deep) 100%);
+  color:#fff;border-radius:var(--radius);padding:22px 26px;box-shadow:var(--shadow-lg);
+  display:flex;flex-wrap:wrap;justify-content:space-between;gap:24px;align-items:center;
+  position:relative;overflow:hidden;animation:fadeUp .5s both;
+}
+.factura-bar .deco-tri{position:absolute;right:-20px;top:-20px;opacity:.16}
+.fb-meta{display:flex;flex-wrap:wrap;gap:26px;position:relative;z-index:2}
+.fb-item .l{font-size:11px;text-transform:uppercase;letter-spacing:.08em;opacity:.7;font-weight:600}
+.fb-item .v{font-size:17px;font-weight:700;margin-top:2px}
+.fb-kpi{text-align:right;position:relative;z-index:2}
+.fb-kpi .l{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;opacity:.85;font-weight:600}
+.fb-kpi .v{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.fb-kpi .v small{font-size:15px;font-weight:600;opacity:.9}
+
+.sec-title{display:flex;align-items:center;gap:10px;margin:34px 0 16px;font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gris)}
+.sec-title::after{content:"";height:1px;flex:1;background:var(--border)}
+
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.card{
+  background:var(--paper);border:1px solid var(--border);border-radius:var(--radius);
+  padding:20px 22px;box-shadow:var(--shadow);position:relative;overflow:hidden;
+  animation:fadeUp .5s both;
+}
+.card .strip{position:absolute;left:0;top:0;bottom:0;width:5px}
+.card.s-ok .strip{background:var(--ok)} .card.s-warn .strip{background:var(--warn)} .card.s-bad .strip{background:var(--bad)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px}
+.card-title{font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+.badge{font-size:11px;font-weight:700;padding:4px 10px;border-radius:100px;white-space:nowrap;letter-spacing:.03em}
+.badge.s-ok{background:var(--ok-bg);color:var(--ok)} .badge.s-warn{background:var(--warn-bg);color:var(--warn)} .badge.s-bad{background:var(--bad-bg);color:var(--bad)}
+.card .metric{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:6px 0 2px}
+.card .metric small{font-size:14px;font-weight:600;color:var(--text-mute)}
+.card .desc{font-size:13.5px;color:var(--text-mute);line-height:1.5}
+.card .desc b{color:var(--text)}
+.card .ahorro-tag{
+  display:inline-flex;align-items:center;gap:6px;margin-top:12px;
+  background:var(--ok-bg);color:var(--ok);font-weight:700;font-size:13px;
+  padding:6px 12px;border-radius:100px;
+}
+.card.full{grid-column:1/-1}
+
+/* barra comparativa benchmark */
+.bench-row{margin-top:10px}
+.bench-row+.bench-row{margin-top:14px}
+.bench-lbl{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;margin-bottom:5px}
+.bench-lbl span:last-child{color:var(--text-mute)}
+.bar{height:9px;background:#eef2f6;border-radius:100px;position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:100px;background:var(--cyan);transition:width 1s cubic-bezier(.2,.7,.2,1)}
+.bar i.tu{background:var(--azul)}
+.bar .mark{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gris)}
+
+/* recomendaciones */
+.recos{background:var(--paper);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.reco{display:flex;gap:16px;padding:18px 22px;border-bottom:1px solid var(--border)}
+.reco:last-child{border-bottom:none}
+.reco .rank{flex:none;width:30px;height:30px;border-radius:8px;background:var(--azul);color:#fff;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
+.reco .rbody h4{font-size:15px;font-weight:700;margin-bottom:2px}
+.reco .rbody p{font-size:13.5px;color:var(--text-mute)}
+.reco .rbody .impact{color:var(--ok);font-weight:700}
+
+/* explicación IA */
+.ai-note{margin-top:8px;padding:16px 18px;background:var(--azul-soft);border:1px solid #cfe7f5;border-radius:var(--radius-sm);font-size:13.5px;color:var(--azul-deep);line-height:1.55}
+.ai-note .ai-tag{font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--cyan);display:block;margin-bottom:4px}
+
+footer{border-top:1px solid var(--border);padding:22px 0;margin-top:10px;background:var(--paper)}
+.foot-inner{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center}
+.foot-slogan{font-weight:700;color:var(--azul);font-size:13px;letter-spacing:.02em}
+.foot-note{font-size:11.5px;color:var(--text-mute);max-width:560px;line-height:1.5}
+
+.error-box{max-width:480px;margin:0 auto;text-align:center;background:var(--paper);border:1px solid var(--border);border-radius:var(--radius);padding:32px;box-shadow:var(--shadow)}
+.error-box .e-ico{font-size:34px}
+.error-box h3{margin:10px 0 6px;font-size:18px}
+.error-box p{color:var(--text-mute);font-size:14px;margin-bottom:18px}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+@media (max-width:720px){
+  .grid{grid-template-columns:1fr}
+  .factura-bar{flex-direction:column;align-items:flex-start}
+  .fb-kpi{text-align:left}
+  .brand .sub{display:none}
+  .up-card h1{font-size:25px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ HEADER ============ -->
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <!-- Isologo ADIMRA -->
+        <svg class="iso" viewBox="0 0 100 100" aria-hidden="true">
+          <polygon class="t-cyan" points="0,0 50,0 50,50"/>
+          <polygon class="t-azul" points="50,0 100,0 50,50"/>
+          <polygon class="t-gris" points="0,100 100,100 50,50"/>
+        </svg>
+        <span class="name">ADIMRA</span>
+        <span class="sub">Diagnóstico Energético</span>
+      </div>
+      <button class="btn-ghost" id="btnReset" style="display:none" onclick="resetApp()">Analizar otra factura</button>
+    </div>
+  </header>
+
+  <!-- ============ UPLOAD ============ -->
+  <section class="hero" id="screenUpload">
+    <div class="hero-deco">
+      <svg width="220" height="220" style="left:-60px;bottom:-40px" viewBox="0 0 100 100"><polygon points="0,0 100,0 0,100" fill="#00AEEF" opacity=".06"/></svg>
+      <svg width="160" height="160" style="right:-30px;top:40px" viewBox="0 0 100 100"><polygon points="100,0 100,100 0,100" fill="#0065A4" opacity=".05"/></svg>
+    </div>
+    <div class="up-card">
+      <svg class="iso up-iso" viewBox="0 0 100 100" aria-hidden="true">
+        <polygon class="t-cyan" points="0,0 50,0 50,50"/>
+        <polygon class="t-azul" points="50,0 100,0 50,50"/>
+        <polygon class="t-gris" points="0,100 100,100 50,50"/>
+      </svg>
+      <div class="up-kicker">Servicio para asociados</div>
+      <h1>Analizá la factura de luz de tu <b>industria</b></h1>
+      <p class="lede">Subí la factura eléctrica y obtené un diagnóstico: multas por factor de potencia, oportunidades de ahorro y comparación con el sector.</p>
+
+      <div class="drop" id="dropzone">
+        <svg class="dz-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4m0 0L8 8m4-4l4 4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round"/></svg>
+        <div class="dz-t">Arrastrá tu factura acá</div>
+        <div class="dz-s">o <b>hacé clic para elegir</b> el PDF</div>
+        <input type="file" id="fileInput" accept="application/pdf" hidden />
+      </div>
+
+      <div class="row-or">O</div>
+      <button class="btn-demo" onclick="runDemo()">▶ Ver un diagnóstico de ejemplo</button>
+
+      <p class="up-note">La lectura del PDF se procesa con IA. En esta demo corre dentro de Claude;<br/>el ejemplo funciona sin conexión para mostrar el resultado.</p>
+    </div>
+  </section>
+
+  <!-- ============ LOADING ============ -->
+  <section class="loading" id="screenLoading" style="display:none">
+    <div class="spin">
+      <svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="20" fill="none" stroke="#e3e8ee" stroke-width="5"/><path d="M25 5 a20 20 0 0 1 20 20" fill="none" stroke="#0065A4" stroke-width="5" stroke-linecap="round"/></svg>
+    </div>
+    <div class="load-msg" id="loadMsg">Leyendo la factura…</div>
+    <div class="load-sub" id="loadSub">Extrayendo datos del PDF</div>
+  </section>
+
+  <!-- ============ RESULTADOS ============ -->
+  <main class="results" id="screenResults">
+    <div class="wrap" id="resultsContent"></div>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <span class="foot-slogan">IMPULSANDO LA INDUSTRIA NACIONAL</span>
+      <span class="foot-note">POC demostrativo. Los montos son estimaciones basadas en valores tarifarios de referencia (AMBA) y deben validarse contra el cuadro tarifario vigente y la factura real. No constituye asesoramiento técnico ni legal.</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+/* ======================= NAVEGACIÓN DE PANTALLAS ======================= */
+const $ = s => document.querySelector(s);
+function show(screen){
+  $('#screenUpload').style.display = screen==='upload' ? 'flex':'none';
+  $('#screenLoading').style.display = screen==='loading' ? 'flex':'none';
+  $('#screenResults').classList.toggle('show', screen==='results');
+  $('#btnReset').style.display = screen==='results' ? 'inline-block':'none';
+  window.scrollTo(0,0);
+}
+function resetApp(){ $('#fileInput').value=''; show('upload'); }
+
+/* ======================= UPLOAD HANDLERS ======================= */
+const dz = $('#dropzone'), fi = $('#fileInput');
+dz.addEventListener('click', ()=>fi.click());
+fi.addEventListener('change', e=>{ if(e.target.files[0]) handleFile(e.target.files[0]); });
+['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('drag')}));
+['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('drag')}));
+dz.addEventListener('drop',e=>{ const f=e.dataTransfer.files[0]; if(f && f.type==='application/pdf') handleFile(f); else alert('Subí un archivo PDF.'); });
+
+const loadingMsgs = [
+  ['Leyendo la factura…','Procesando el PDF con IA'],
+  ['Identificando conceptos…','Potencia, energía y reactiva'],
+  ['Calculando el factor de potencia…','Verificando umbral ENRE 0,95'],
+  ['Buscando oportunidades de ahorro…','Comparando con el sector'],
+];
+let msgTimer;
+function cycleMsgs(){
+  let i=0;
+  $('#loadMsg').textContent = loadingMsgs[0][0];
+  $('#loadSub').textContent = loadingMsgs[0][1];
+  msgTimer = setInterval(()=>{
+    i=(i+1)%loadingMsgs.length;
+    $('#loadMsg').textContent = loadingMsgs[i][0];
+    $('#loadSub').textContent = loadingMsgs[i][1];
+  },1600);
+}
+function stopMsgs(){ clearInterval(msgTimer); }
+
+/* ======================= LECTURA DEL PDF (API CLAUDE) ======================= */
+async function handleFile(file){
+  show('loading'); cycleMsgs();
+  try{
+    const b64 = await toBase64(file);
+    const data = await extractWithClaude(b64);
+    stopMsgs();
+    renderResults(data);
+  }catch(err){
+    stopMsgs();
+    console.error(err);
+    renderError(err.message || 'No se pudo procesar la factura.');
+  }
+}
+function toBase64(file){
+  return new Promise((res,rej)=>{
+    const r=new FileReader();
+    r.onload=()=>res(r.result.split(',')[1]);
+    r.onerror=()=>rej(new Error('No se pudo leer el archivo.'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function extractWithClaude(base64pdf){
+  // Llama al backend propio (/api/analizar), que guarda la API key del lado servidor.
+  const resp = await fetch('/api/analizar',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({pdf:base64pdf})
+  });
+  const out = await resp.json().catch(()=>({error:'El servidor devolvió una respuesta inválida.'}));
+  if(!resp.ok) throw new Error(out.error || 'No se pudo procesar la factura en el servidor.');
+  return out;
+}
+
+/* ======================= DEMO ======================= */
+function runDemo(){
+  show('loading'); cycleMsgs();
+  setTimeout(()=>{ stopMsgs(); renderResults({...DEMO}); }, 1700);
+}
+
+/* ======================= MOTOR DE DIAGNÓSTICO ======================= */
+const nf = new Intl.NumberFormat('es-AR');
+const money = v => '$ ' + nf.format(Math.round(v));
+const kf = v => nf.format(Math.round(v));
+
+function calcFP(d){
+  if(d.factor_potencia) return d.factor_potencia;
+  if(d.energia_activa_total_kwh && d.energia_reactiva_kvarh){
+    const P=d.energia_activa_total_kwh, Q=d.energia_reactiva_kvarh;
+    return P/Math.sqrt(P*P+Q*Q);
+  }
+  return null;
+}
+
+function diagnose(d){
+  const ejes=[]; let ahorroTotal=0;
+  const fp = calcFP(d);
+
+  /* --- 1. FACTOR DE POTENCIA --- */
+  if(fp!=null){
+    let estado, badge, desc, ahorro=0, banco=null;
+    if(fp >= PARAMS.fp_umbral){
+      estado='ok'; badge='Sin multa';
+      desc=`Tu factor de potencia (<b>${fp.toFixed(2)}</b>) está por encima del umbral de ${PARAMS.fp_umbral}. No estás pagando recargo por energía reactiva.`;
+    } else {
+      estado = fp < 0.85 ? 'bad' : 'warn';
+      badge = fp < 0.85 ? 'Multa alta' : 'Pagás multa';
+      // ahorro = recargo que se elimina al corregir
+      ahorro = d.recargo_reactiva_monto || (d.subtotal_cargos_netos ? d.subtotal_cargos_netos * Math.min(0.40, (PARAMS.fp_umbral-fp)*2) : 0);
+      // banco de capacitores
+      if(d.potencia_registrada_kw){
+        const tan1=Math.tan(Math.acos(fp)), tan2=Math.tan(Math.acos(PARAMS.fp_objetivo));
+        const kvar = d.potencia_registrada_kw*(tan1-tan2);
+        const costo = kvar*PARAMS.costo_banco_por_kvar;
+        const payback = ahorro>0 ? costo/ahorro : null;
+        banco={kvar,costo,payback};
+      }
+      desc=`Tu factor de potencia es <b>${fp.toFixed(2)}</b>, por debajo del mínimo de ${PARAMS.fp_umbral} (ENRE 544/2024). Estás pagando un recargo por energía reactiva${fp<PARAMS.fp_critico?' y con riesgo de corte de suministro':''}.`;
+      ahorroTotal+=ahorro;
+    }
+    ejes.push({
+      titulo:'Factor de potencia (cos φ)', estado, badge,
+      metric: fp.toFixed(2), metricSub:`umbral ${PARAMS.fp_umbral}`,
+      desc, ahorro, banco
+    });
+  }
+
+  /* --- 2. POTENCIA CONTRATADA --- */
+  if(d.potencia_contratada_kw && d.potencia_registrada_kw){
+    const c=d.potencia_contratada_kw, r=d.potencia_registrada_kw;
+    const ratio = r/c;
+    let estado,badge,desc,ahorro=0;
+    if(ratio < 0.80){
+      estado='warn'; badge='Sobre-contratada';
+      const excedente = c - Math.ceil(r*1.05);
+      ahorro = Math.max(0, excedente)*PARAMS.cargo_potencia_kw_mes;
+      desc=`Contrataste <b>${kf(c)} kW</b> pero tu máxima registrada fue <b>${kf(r)} kW</b> (${Math.round(ratio*100)}%). Estás pagando capacidad que no usás.`;
+      ahorroTotal+=ahorro;
+    } else if(ratio > 1.0){
+      estado='bad'; badge='Exceso';
+      desc=`Registraste <b>${kf(r)} kW</b> sobre <b>${kf(c)} kW</b> contratados. El exceso de potencia se penaliza; conviene revisar la potencia contratada.`;
+    } else {
+      estado='ok'; badge='Bien dimensionada';
+      desc=`Tu potencia registrada (<b>${kf(r)} kW</b>) está bien ajustada a la contratada (<b>${kf(c)} kW</b>).`;
+    }
+    ejes.push({titulo:'Potencia contratada', estado, badge, metric:kf(r)+' / '+kf(c), metricSub:'kW reg. / contr.', desc, ahorro});
+  }
+
+  /* --- 3. MIX HORARIO --- */
+  if(d.energia_pico_kwh && d.energia_activa_total_kwh){
+    const picoPct = d.energia_pico_kwh/d.energia_activa_total_kwh;
+    let estado,badge,desc,ahorro=0;
+    if(picoPct > PARAMS.bench_pico_pct_sector + 0.04){
+      estado='warn'; badge='Optimizable';
+      const desplazable = d.energia_pico_kwh*PARAMS.pct_consumo_desplazable;
+      ahorro = desplazable*(PARAMS.precio_kwh_pico-PARAMS.precio_kwh_valle);
+      desc=`El <b>${Math.round(picoPct*100)}%</b> de tu consumo cae en horario pico (sector: ${Math.round(PARAMS.bench_pico_pct_sector*100)}%). Desplazar parte de la carga a horario valle reduce el costo.`;
+      ahorroTotal+=ahorro;
+    } else {
+      estado='ok'; badge='Buen perfil';
+      desc=`Tu consumo en pico (<b>${Math.round(picoPct*100)}%</b>) está alineado con el sector. Buen aprovechamiento de horarios.`;
+    }
+    ejes.push({titulo:'Distribución horaria', estado, badge, metric:Math.round(picoPct*100)+'%', metricSub:'en horario pico', desc, ahorro});
+  }
+
+  /* --- 4. CATEGORÍA TARIFARIA --- */
+  if(d.categoria_tarifaria){
+    const pot = d.potencia_registrada_kw || d.potencia_contratada_kw || 0;
+    let estado='ok',badge='Correcta',desc=`Categoría <b>${d.categoria_tarifaria}</b>${d.nivel_tension?' · '+d.nivel_tension:''}. Acorde a tu nivel de demanda.`;
+    if(pot && pot>=300 && /tarifa\s*2|peque/i.test(d.categoria_tarifaria)){
+      estado='warn'; badge='Revisar';
+      desc=`Con <b>${kf(pot)} kW</b> de demanda podrías corresponder a Tarifa 3 (Grandes Demandas). Conviene revisar el encuadre tarifario.`;
+    }
+    ejes.push({titulo:'Encuadre tarifario', estado, badge, metric:'', metricSub:'', desc, ahorro:0, compact:true});
+  }
+
+  /* --- 5. BENCHMARK SECTORIAL --- */
+  const bench = {
+    fp: fp, fpSector: PARAMS.bench_fp_sector,
+    pico: d.energia_pico_kwh&&d.energia_activa_total_kwh ? d.energia_pico_kwh/d.energia_activa_total_kwh : null,
+    picoSector: PARAMS.bench_pico_pct_sector
+  };
+
+  return {ejes, ahorroTotal, fp, bench};
+}
+
+/* ======================= RENDER ======================= */
+function renderResults(d){
+  const r = diagnose(d);
+  const c = $('#resultsContent');
+  const demoTag = d._es_demo ? ` <span style="font-size:11px;background:rgba(255,255,255,.2);padding:2px 8px;border-radius:100px;font-weight:600">EJEMPLO</span>`:'';
+
+  let html = `
+  <div class="factura-bar">
+    <svg class="deco-tri" width="120" height="120" viewBox="0 0 100 100"><polygon points="100,0 100,100 0,0" fill="#fff"/></svg>
+    <div class="fb-meta">
+      <div class="fb-item"><div class="l">Distribuidora</div><div class="v">${d.distribuidora||'—'}${demoTag}</div></div>
+      <div class="fb-item"><div class="l">Período</div><div class="v">${d.periodo||'—'}</div></div>
+      <div class="fb-item"><div class="l">Categoría</div><div class="v">${d.categoria_tarifaria||'—'}</div></div>
+      ${d.importe_total?`<div class="fb-item"><div class="l">Importe factura</div><div class="v num">${money(d.importe_total)}</div></div>`:''}
+    </div>
+    <div class="fb-kpi">
+      <div class="l">Ahorro potencial estimado</div>
+      <div class="v num">${money(r.ahorroTotal)} <small>/mes</small></div>
+    </div>
+  </div>`;
+
+  // Tarjetas de diagnóstico
+  html += `<div class="sec-title">Diagnóstico por concepto</div><div class="grid">`;
+  r.ejes.forEach((e,i)=>{
+    html += `<div class="card s-${e.estado}${e.compact?' full':''}" style="animation-delay:${i*0.06}s">
+      <div class="strip"></div>
+      <div class="card-head">
+        <div class="card-title">${e.titulo}</div>
+        <span class="badge s-${e.estado}">${e.badge}</span>
+      </div>`;
+    if(e.metric) html += `<div class="metric num">${e.metric} <small>${e.metricSub}</small></div>`;
+    html += `<div class="desc">${e.desc}</div>`;
+    if(e.banco){
+      html += `<div class="ai-note" style="margin-top:12px">
+        <span class="ai-tag">Solución sugerida</span>
+        Banco de capacitores de <b>~${kf(e.banco.kvar)} kVAr</b> para llevar el cos φ a ${PARAMS.fp_objetivo}.
+        Inversión orientativa <b class="num">${money(e.banco.costo)}</b>${e.banco.payback?` · se repaga en <b>~${e.banco.payback.toFixed(1)} meses</b>`:''}.
+      </div>`;
+    }
+    if(e.ahorro>0) html += `<div class="ahorro-tag num">↓ ${money(e.ahorro)} /mes</div>`;
+    html += `</div>`;
+  });
+  html += `</div>`;
+
+  // Benchmark
+  html += renderBenchmark(r.bench);
+
+  // Recomendaciones priorizadas
+  const recos = r.ejes.filter(e=>e.ahorro>0).sort((a,b)=>b.ahorro-a.ahorro);
+  if(recos.length){
+    html += `<div class="sec-title">Plan de acción priorizado</div><div class="recos">`;
+    recos.forEach((e,i)=>{
+      html += `<div class="reco">
+        <div class="rank">${i+1}</div>
+        <div class="rbody">
+          <h4>${e.titulo}</h4>
+          <p>${e.banco?`Instalar banco de capacitores (~${kf(e.banco.kvar)} kVAr).`:e.titulo.includes('Potencia')?'Renegociar la potencia contratada con la distribuidora.':e.titulo.includes('horaria')?'Reprogramar procesos de alto consumo hacia horario valle.':'Optimizar este concepto.'} <span class="impact num">Ahorro estimado: ${money(e.ahorro)}/mes.</span></p>
+        </div>
+      </div>`;
+    });
+    html += `</div>`;
+  }
+
+  c.innerHTML = html;
+  show('results');
+  setTimeout(animateBars,150);
+}
+
+function renderBenchmark(b){
+  let html = `<div class="sec-title">Comparación con el sector metalúrgico</div>
+  <div class="card full"><div class="strip" style="background:var(--cyan)"></div>
+  <div class="card-title" style="margin-bottom:14px">Tu industria vs. promedio del sector</div>`;
+
+  if(b.fp!=null){
+    const pos = Math.min(100,(b.fp)*100);
+    const posSec = b.fpSector*100;
+    html += `<div class="bench-row">
+      <div class="bench-lbl"><span>Factor de potencia</span><span>Tu industria: <b style="color:var(--azul)">${b.fp.toFixed(2)}</b> · Sector: ${b.fpSector.toFixed(2)}</span></div>
+      <div class="bar"><i class="tu" style="width:0" data-w="${pos}%"></i><span class="mark" style="left:${posSec}%"></span></div>
+    </div>`;
+  }
+  if(b.pico!=null){
+    const pos=b.pico*100, posSec=b.picoSector*100;
+    html += `<div class="bench-row">
+      <div class="bench-lbl"><span>Consumo en horario pico</span><span>Tu industria: <b style="color:var(--azul)">${Math.round(pos)}%</b> · Sector: ${Math.round(posSec)}%</span></div>
+      <div class="bar"><i class="tu" style="width:0" data-w="${pos}%"></i><span class="mark" style="left:${posSec}%"></span></div>
+    </div>`;
+  }
+  html += `<p class="desc" style="margin-top:14px">La línea gris marca el promedio del sector. <b>Nota:</b> los valores del sector son de referencia; en producción se alimentan con datos reales de los asociados de ADIMRA (benchmark anónimo y agregado).</p></div>`;
+  return html;
+}
+
+function animateBars(){
+  document.querySelectorAll('.bar i.tu').forEach(el=>{ el.style.width = el.dataset.w; });
+}
+
+function renderError(msg){
+  $('#resultsContent').innerHTML = `
+  <div class="error-box">
+    <div class="e-ico">⚠️</div>
+    <h3>No se pudo leer la factura</h3>
+    <p>${msg}</p>
+    <button class="btn-demo" onclick="runDemo()">▶ Ver el diagnóstico de ejemplo</button>
+    <button class="btn-ghost" style="margin-left:8px" onclick="resetApp()">Volver</button>
+  </div>`;
+  show('results');
+}
+</script>
+</body>
+</html>
