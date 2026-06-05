@@ -17,8 +17,13 @@ export default async function handler(req, res) {
     const { pdf } = req.body || {};
     if (!pdf) return res.status(400).json({ error: 'No se recibió el PDF.' });
 
-    const prompt = `Sos un experto en facturas eléctricas industriales de Argentina (EDENOR/EDESUR).
-Analizá esta factura y devolvé EXCLUSIVAMENTE un objeto JSON (sin texto previo, sin markdown, sin backticks) con estos campos. Usá null si un dato no figura. Números sin separadores de miles ni símbolos.
+    const prompt = `Sos un experto en facturas eléctricas industriales argentinas. Conocés los formatos y nomenclaturas de todas las distribuidoras del país: EDENOR, EDESUR, EDELAP (AMBA/ENRE); EDEN, EDES, EDEA (Buenos Aires interior/OCEBA); EPEC (Córdoba/ERSEP); EPE (Santa Fe); EDEMSA, EDESTE (Mendoza); EDET (Tucumán); EPEN (Neuquén); EDESA (Salta); ENERSA (Entre Ríos); EPSE (San Juan); EDERSA (Río Negro); SECHEEP (Chaco); EMSA (Misiones); EJESA (Jujuy); EDECAT (Catamarca); EDESE (Santiago del Estero); EDESAL (San Luis); REFSA (Formosa); DPEC (Corrientes); EDELAR (La Rioja), y distribuidoras municipales.
+
+Cada distribuidora tiene su propia nomenclatura para categorías tarifarias y conceptos (p.ej. EPEC usa T-3/T-4/T-5/T-6; EPE usa T-4/T-5; EDENOR/EDESUR usan Tarifa 2/3). Identificá los campos correctamente independientemente del formato.
+
+Para la energía reactiva: puede figurar como "kVArh", "energía reactiva inductiva", "reactiva excedente", o conceptos similares. Para el factor de potencia: puede estar explícito o calcularse a partir de activa y reactiva. Para el recargo por baja reactiva/bajo factor de potencia: buscá cualquier concepto de penalización por reactiva, "recargo cos φ", "recargo fp", etc.
+
+Analizá esta factura y devolvé EXCLUSIVAMENTE un objeto JSON (sin texto previo, sin markdown, sin backticks) con estos campos. Usá null si un dato no figura. Números sin separadores de miles ni símbolos de moneda.
 {
  "distribuidora": string,
  "periodo": string,

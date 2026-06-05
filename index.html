@@ -17,22 +17,83 @@
 </style>
 <script>
 const PARAMS = {
-  // Factor de potencia (Resolución ENRE 544/2024)
-  fp_umbral: 0.95,            // umbral mínimo sin recargo
   fp_objetivo: 0.98,          // objetivo al corregir (bancos automáticos regulan 0.98-0.99)
-  fp_critico: 0.60,           // por debajo, la distribuidora puede suspender el servicio
 
-  // Costos de referencia para estimaciones ($ ARS) — AJUSTAR
+  // Costos de referencia para estimaciones ($ ARS) — AJUSTAR según cuadro vigente
   costo_banco_por_kvar: 45000,    // $/kVAr instalado (banco de capacitores, orientativo)
-  cargo_potencia_kw_mes: 9000,    // $/kW-mes (cargo por potencia, Media Tensión, orientativo)
-  precio_kwh_pico: 78,            // $/kWh horario pico
-  precio_kwh_valle: 46,           // $/kWh horario valle
+  cargo_potencia_kw_mes: 9000,    // $/kW-mes (cargo por potencia, orientativo AMBA)
+  precio_kwh_pico: 78,            // $/kWh horario pico (orientativo AMBA)
+  precio_kwh_valle: 46,           // $/kWh horario valle (orientativo AMBA)
   pct_consumo_desplazable: 0.15,  // % del consumo pico que se podría correr a valle
 
   // Benchmark del sector metalúrgico (referencia — reemplazar con datos reales de asociados)
-  bench_fp_sector: 0.93,          // factor de potencia promedio del sector
-  bench_pico_pct_sector: 0.22,    // % de consumo en pico promedio del sector
+  bench_fp_sector: 0.93,
+  bench_pico_pct_sector: 0.22,
 };
+
+/* =========================================================================
+   CONFIGURACIÓN POR DISTRIBUIDORA
+   fp_umbral y regulación varían por jurisdicción.
+   AMBA (ENRE 544/2024): 0,95. Resto del país: 0,85 en general.
+   Ajustar a medida que se actualicen las resoluciones provinciales.
+   ========================================================================= */
+const DISTRIBUIDORAS = {
+  // AMBA — ENRE (Resolución ENRE 544/2024)
+  'EDENOR':  { region:'AMBA',              regulador:'ENRE',       fp_umbral:0.95, fp_critico:0.60, recargo_tope_pct:0.40, res_fp:'ENRE 544/2024' },
+  'EDESUR':  { region:'AMBA',              regulador:'ENRE',       fp_umbral:0.95, fp_critico:0.60, recargo_tope_pct:0.40, res_fp:'ENRE 544/2024' },
+  'EDELAP':  { region:'La Plata',          regulador:'ENRE',       fp_umbral:0.95, fp_critico:0.60, recargo_tope_pct:0.40, res_fp:'ENRE' },
+  // Buenos Aires interior — OCEBA
+  'EDEN':    { region:'Bs. As. Norte',     regulador:'OCEBA',      fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'OCEBA' },
+  'EDES':    { region:'Bs. As. Sur',       regulador:'OCEBA',      fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'OCEBA' },
+  'EDEA':    { region:'Bs. As. Costa',     regulador:'OCEBA',      fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'OCEBA' },
+  // Córdoba — ERSEP
+  'EPEC':    { region:'Córdoba',           regulador:'ERSEP',      fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'ERSEP' },
+  // Santa Fe — ENRESP
+  'EPE':     { region:'Santa Fe',          regulador:'ENRESP',     fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'ENRESP' },
+  // Mendoza — EPRE
+  'EDEMSA':  { region:'Mendoza',           regulador:'EPRE-Mza',   fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPRE' },
+  'EDESTE':  { region:'Mendoza Este',      regulador:'EPRE-Mza',   fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPRE' },
+  // Tucumán — ENRET
+  'EDET':    { region:'Tucumán',           regulador:'ENRET',      fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'ENRET' },
+  // Neuquén — EPAN
+  'EPEN':    { region:'Neuquén',           regulador:'EPAN',       fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPAN' },
+  // Salta — ENRESAL
+  'EDESA':   { region:'Salta',             regulador:'ENRESAL',    fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'ENRESAL' },
+  // Entre Ríos — EPRE
+  'ENERSA':  { region:'Entre Ríos',        regulador:'EPRE-ER',    fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPRE-ER' },
+  // San Juan — EPRE
+  'EPSE':    { region:'San Juan',          regulador:'EPRE-SJ',    fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPRE-SJ' },
+  // Río Negro — EPRE
+  'EDERSA':  { region:'Río Negro',         regulador:'EPRE-RN',    fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPRE-RN' },
+  // Chaco — ERAPCH
+  'SECHEEP': { region:'Chaco',             regulador:'ERAPCH',     fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'ERAPCH' },
+  // Misiones — EPREM
+  'EMSA':    { region:'Misiones',          regulador:'EPREM',      fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'EPREM' },
+  // Corrientes
+  'DPEC':    { region:'Corrientes',        regulador:'provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // Jujuy — SUSEPU
+  'EJESA':   { region:'Jujuy',             regulador:'SUSEPU',     fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // La Rioja
+  'EDELAR':  { region:'La Rioja',          regulador:'provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // Catamarca
+  'EDECAT':  { region:'Catamarca',         regulador:'provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // Santiago del Estero
+  'EDESE':   { region:'Sgo. del Estero',   regulador:'provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // San Luis
+  'EDESAL':  { region:'San Luis',          regulador:'provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // Formosa
+  'REFSA':   { region:'Formosa',           regulador:'provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'provincial' },
+  // Fallback
+  'DEFAULT': { region:'Argentina',         regulador:'regulador provincial', fp_umbral:0.85, fp_critico:0.60, recargo_tope_pct:null, res_fp:'normativa provincial' },
+};
+
+function getDistrConfig(nombre){
+  if(!nombre) return DISTRIBUIDORAS.DEFAULT;
+  const n = nombre.toUpperCase().trim();
+  if(DISTRIBUIDORAS[n]) return DISTRIBUIDORAS[n];
+  const key = Object.keys(DISTRIBUIDORAS).find(k => k !== 'DEFAULT' && n.includes(k));
+  return key ? DISTRIBUIDORAS[key] : DISTRIBUIDORAS.DEFAULT;
+}
 
 /* =========================================================================
    CASO DE EJEMPLO (demo offline — no requiere API)
@@ -430,19 +491,19 @@ function calcFP(d){
 function diagnose(d){
   const ejes=[]; let ahorroTotal=0;
   const fp = calcFP(d);
+  const dc = getDistrConfig(d.distribuidora);  // config específica de la distribuidora
 
   /* --- 1. FACTOR DE POTENCIA --- */
   if(fp!=null){
     let estado, badge, desc, ahorro=0, banco=null;
-    if(fp >= PARAMS.fp_umbral){
+    if(fp >= dc.fp_umbral){
       estado='ok'; badge='Sin multa';
-      desc=`Tu factor de potencia (<b>${fp.toFixed(2)}</b>) está por encima del umbral de ${PARAMS.fp_umbral}. No estás pagando recargo por energía reactiva.`;
+      desc=`Tu factor de potencia (<b>${fp.toFixed(2)}</b>) está por encima del umbral de ${dc.fp_umbral} (${dc.res_fp}). No estás pagando recargo por energía reactiva.`;
     } else {
-      estado = fp < 0.85 ? 'bad' : 'warn';
-      badge = fp < 0.85 ? 'Multa alta' : 'Pagás multa';
-      // ahorro = recargo que se elimina al corregir
-      ahorro = d.recargo_reactiva_monto || (d.subtotal_cargos_netos ? d.subtotal_cargos_netos * Math.min(0.40, (PARAMS.fp_umbral-fp)*2) : 0);
-      // banco de capacitores
+      estado = fp < dc.fp_umbral - 0.10 ? 'bad' : 'warn';
+      badge = fp < dc.fp_umbral - 0.10 ? 'Multa alta' : 'Pagás multa';
+      const tope = dc.recargo_tope_pct || 0.40;
+      ahorro = d.recargo_reactiva_monto || (d.subtotal_cargos_netos ? d.subtotal_cargos_netos * Math.min(tope, (dc.fp_umbral - fp) * 2) : 0);
       if(d.potencia_registrada_kw){
         const tan1=Math.tan(Math.acos(fp)), tan2=Math.tan(Math.acos(PARAMS.fp_objetivo));
         const kvar = d.potencia_registrada_kw*(tan1-tan2);
@@ -450,12 +511,12 @@ function diagnose(d){
         const payback = ahorro>0 ? costo/ahorro : null;
         banco={kvar,costo,payback};
       }
-      desc=`Tu factor de potencia es <b>${fp.toFixed(2)}</b>, por debajo del mínimo de ${PARAMS.fp_umbral} (ENRE 544/2024). Estás pagando un recargo por energía reactiva${fp<PARAMS.fp_critico?' y con riesgo de corte de suministro':''}.`;
+      desc=`Tu factor de potencia es <b>${fp.toFixed(2)}</b>, por debajo del mínimo de ${dc.fp_umbral} (${dc.res_fp}). Estás pagando un recargo por energía reactiva${fp < dc.fp_critico ? ' y con riesgo de corte de suministro' : ''}.`;
       ahorroTotal+=ahorro;
     }
     ejes.push({
       titulo:'Factor de potencia (cos φ)', estado, badge,
-      metric: fp.toFixed(2), metricSub:`umbral ${PARAMS.fp_umbral}`,
+      metric: fp.toFixed(2), metricSub:`umbral ${dc.fp_umbral}`,
       desc, ahorro, banco
     });
   }
@@ -502,18 +563,21 @@ function diagnose(d){
   if(d.categoria_tarifaria){
     const pot = d.potencia_registrada_kw || d.potencia_contratada_kw || 0;
     let estado='ok',badge='Correcta',desc=`Categoría <b>${d.categoria_tarifaria}</b>${d.nivel_tension?' · '+d.nivel_tension:''}. Acorde a tu nivel de demanda.`;
-    if(pot && pot>=300 && /tarifa\s*2|peque/i.test(d.categoria_tarifaria)){
+    // Patrón genérico: categorías de baja/mediana demanda en cualquier distribuidora
+    const esCategoriaBaja = /tarifa\s*[12]\b|peque[ñn]|mediana\s+demanda|t[12][^0-9]|tarifa\s*[ab]\b|baja\s+demanda/i.test(d.categoria_tarifaria);
+    if(pot >= 300 && esCategoriaBaja){
       estado='warn'; badge='Revisar';
-      desc=`Con <b>${kf(pot)} kW</b> de demanda podrías corresponder a Tarifa 3 (Grandes Demandas). Conviene revisar el encuadre tarifario.`;
+      desc=`Con <b>${kf(pot)} kW</b> de demanda posiblemente corresponda una categoría de grandes demandas en ${dc.regulador}. Conviene revisar el encuadre tarifario con la distribuidora.`;
     }
     ejes.push({titulo:'Encuadre tarifario', estado, badge, metric:'', metricSub:'', desc, ahorro:0, compact:true});
   }
 
   /* --- 5. BENCHMARK SECTORIAL --- */
   const bench = {
-    fp: fp, fpSector: PARAMS.bench_fp_sector,
+    fp, fpSector: PARAMS.bench_fp_sector,
     pico: d.energia_pico_kwh&&d.energia_activa_total_kwh ? d.energia_pico_kwh/d.energia_activa_total_kwh : null,
-    picoSector: PARAMS.bench_pico_pct_sector
+    picoSector: PARAMS.bench_pico_pct_sector,
+    dc,
   };
 
   return {ejes, ahorroTotal, fp, bench};
