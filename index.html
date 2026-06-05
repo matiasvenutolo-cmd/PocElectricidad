@@ -163,11 +163,9 @@ body{
 }
 .num{font-variant-numeric:tabular-nums;}
 
-/* ----- isologo ADIMRA (recreación geométrica del manual) ----- */
-.iso{display:block}
-.iso .t-cyan{fill:var(--cyan)}
-.iso .t-azul{fill:var(--azul)}
-.iso .t-gris{fill:var(--plata)}
+/* ----- logo ADIMRA oficial ----- */
+.brand-logo{display:block;height:46px;width:auto}
+.up-logo{display:block;height:150px;width:auto;margin:0 auto 20px}
 
 /* ----- estructura ----- */
 .app{min-height:100%;display:flex;flex-direction:column}
@@ -181,10 +179,8 @@ header.top{
   border-bottom:1px solid var(--border);
 }
 .top-inner{display:flex;align-items:center;justify-content:space-between;height:62px}
-.brand{display:flex;align-items:center;gap:12px}
-.brand .iso{width:30px;height:30px}
-.brand .name{font-weight:800;letter-spacing:.02em;font-size:18px;color:var(--azul)}
-.brand .sub{font-size:11px;color:var(--text-mute);font-weight:500;letter-spacing:.04em;text-transform:uppercase;border-left:1px solid var(--border);padding-left:12px;margin-left:2px}
+.brand{display:flex;align-items:center;gap:14px}
+.brand .sub{font-size:11px;color:var(--text-mute);font-weight:500;letter-spacing:.04em;text-transform:uppercase;border-left:1px solid var(--border);padding-left:14px}
 .btn-ghost{
   font:inherit;font-size:13px;font-weight:600;color:var(--azul);
   background:transparent;border:1px solid var(--border);
@@ -200,7 +196,6 @@ header.top{
   width:100%;max-width:560px;text-align:center;position:relative;z-index:2;
   animation:fadeUp .6s cubic-bezier(.2,.7,.2,1) both;
 }
-.up-iso{width:64px;height:64px;margin:0 auto 22px}
 .up-kicker{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);margin-bottom:10px}
 .up-card h1{font-size:30px;line-height:1.18;font-weight:800;letter-spacing:-.02em;margin-bottom:12px}
 .up-card h1 b{color:var(--azul)}
@@ -329,13 +324,7 @@ footer{border-top:1px solid var(--border);padding:22px 0;margin-top:10px;backgro
   <header class="top">
     <div class="wrap top-inner">
       <div class="brand">
-        <!-- Isologo ADIMRA -->
-        <svg class="iso" viewBox="0 0 100 100" aria-hidden="true">
-          <polygon class="t-cyan" points="0,0 50,0 50,50"/>
-          <polygon class="t-azul" points="50,0 100,0 50,50"/>
-          <polygon class="t-gris" points="0,100 100,100 50,50"/>
-        </svg>
-        <span class="name">ADIMRA</span>
+        <img src="img/adimra-logo.png" alt="ADIMRA" class="brand-logo" />
         <span class="sub">Diagnóstico Energético</span>
       </div>
       <button class="btn-ghost" id="btnReset" style="display:none" onclick="resetApp()">Analizar otra factura</button>
@@ -349,11 +338,7 @@ footer{border-top:1px solid var(--border);padding:22px 0;margin-top:10px;backgro
       <svg width="160" height="160" style="right:-30px;top:40px" viewBox="0 0 100 100"><polygon points="100,0 100,100 0,100" fill="#0065A4" opacity=".05"/></svg>
     </div>
     <div class="up-card">
-      <svg class="iso up-iso" viewBox="0 0 100 100" aria-hidden="true">
-        <polygon class="t-cyan" points="0,0 50,0 50,50"/>
-        <polygon class="t-azul" points="50,0 100,0 50,50"/>
-        <polygon class="t-gris" points="0,100 100,100 50,50"/>
-      </svg>
+      <img src="img/adimra-logo.png" alt="ADIMRA" class="up-logo" />
       <div class="up-kicker">Servicio para asociados</div>
       <h1>Analizá la factura de luz de tu <b>industria</b></h1>
       <p class="lede">Subí la factura eléctrica y obtené un diagnóstico: multas por factor de potencia, oportunidades de ahorro y comparación con el sector.</p>
